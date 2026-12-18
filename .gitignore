@@ -7,3 +7,6 @@ Thumbs.db
 # Source resume is reference-only and must never be committed or deployed
 assets/resume/
 *.pdf
+
+# Private job application data: never commit or deploy
+*.private.json
