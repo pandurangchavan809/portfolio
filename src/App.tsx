@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Certificates } from "./components/Certificates";
 import { Contact } from "./components/Contact";
 import { Hero } from "./components/Hero";
@@ -8,6 +8,7 @@ import { Projects } from "./components/Projects";
 import { ResumeViewer } from "./components/ResumeViewer";
 import { About, Achievements, Experience, Skills } from "./components/Sections";
 import { profile } from "./data/portfolio";
+import { useHash } from "./private/useHash";
 
 // The private pages (Resume Studio, Applications) are only built into the site in dev, or when a
 // passphrase hash is set (see src/private/lock.ts). Otherwise this is a constant null and their
@@ -17,22 +18,13 @@ const PRIVATE_PAGES =
     ? { "#/studio": lazy(() => import("./studio/Studio")), "#/applications": lazy(() => import("./careers/Careers")) }
     : null;
 
-function useHash() {
-  const [hash, setHash] = useState(() => window.location.hash);
-  useEffect(() => {
-    const onChange = () => setHash(window.location.hash);
-    window.addEventListener("hashchange", onChange);
-    return () => window.removeEventListener("hashchange", onChange);
-  }, []);
-  return hash;
-}
-
 export default function App() {
   const [resumeOpen, setResumeOpen] = useState(false);
   const openResume = () => setResumeOpen(true);
   const hash = useHash();
 
-  const PrivatePage = PRIVATE_PAGES?.[hash as keyof typeof PRIVATE_PAGES];
+  // "#/applications/pipeline" belongs to "#/applications", and so on.
+  const PrivatePage = PRIVATE_PAGES?.[hash.match(/^#\/[^/]+/)?.[0] as keyof typeof PRIVATE_PAGES];
   if (PrivatePage)
     return (
       <Suspense fallback={<p className="grid min-h-dvh place-items-center text-sm text-muted">Loading...</p>}>

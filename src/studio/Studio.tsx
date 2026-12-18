@@ -4,11 +4,12 @@ import "@fontsource/source-sans-3/700.css";
 import "@fontsource/source-sans-3/700-italic.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../components/ui";
-import { ROLE_IDS, projectInfo, roles, withNewProjects, type Draft, type DraftProject, type RoleId } from "./data";
+import { CERT_OPTIONS, ROLE_IDS, projectInfo, roles, withNewProjects, type Draft, type DraftProject, type RoleId } from "./data";
 import { matchKeywords } from "./keywords";
 import { toLatex } from "./latex";
 import { PrivateGate, PrivateNav } from "../private/Gate";
 import { KEY_HASH } from "../private/lock";
+import { useHash } from "../private/useHash";
 import { buildResume, resumeText, type Resume } from "./model";
 
 const STORE_KEY = "resume-studio:v2";
@@ -31,7 +32,14 @@ export default function Studio() {
 
 function Workspace({ onLock }: { onLock?: () => void }) {
   const [saved, setSaved] = useState(loadSaved);
-  const { role, company, jd } = saved;
+  const { company, jd } = saved;
+  // Routes: #/studio opens the last role used; #/studio/ai, /ml, /ds, /swe, /backend, /devops open that role.
+  const hashRole = useHash().split("/")[2] as RoleId | undefined;
+  const urlRole = hashRole && ROLE_IDS.includes(hashRole) ? hashRole : undefined;
+  const role = urlRole ?? saved.role;
+  useEffect(() => {
+    if (urlRole) setSaved((s) => (s.role === urlRole ? s : { ...s, role: urlRole }));
+  }, [urlRole]);
   const draft = useMemo(() => withNewProjects(saved.drafts[role] ?? roles[role].draft, role), [saved.drafts, role]);
 
   useEffect(() => {
@@ -43,7 +51,7 @@ function Workspace({ onLock }: { onLock?: () => void }) {
   }, [saved]);
 
   const patch = (next: Partial<Saved>) => setSaved((s) => ({ ...s, ...next }));
-  const edit = (next: Partial<Draft>) => setSaved((s) => ({ ...s, drafts: { ...s.drafts, [s.role]: { ...draft, ...next } } }));
+  const edit = (next: Partial<Draft>) => setSaved((s) => ({ ...s, drafts: { ...s.drafts, [role]: { ...draft, ...next } } }));
 
   const resume = useMemo(() => buildResume(draft), [draft]);
   const latex = useMemo(() => toLatex(resume), [resume]);
@@ -64,18 +72,17 @@ function Workspace({ onLock }: { onLock?: () => void }) {
           <PrivateNav current="studio" />
           <nav className="flex flex-wrap gap-1.5" aria-label="Role">
             {ROLE_IDS.map((id) => (
-              <button
+              <a
                 key={id}
-                type="button"
-                onClick={() => patch({ role: id })}
-                aria-pressed={id === role}
+                href={`#/studio/${id}`}
+                aria-current={id === role ? "page" : undefined}
                 className={`rounded-full border px-3 py-1 text-sm transition-colors ${
                   id === role ? "border-violet bg-violet/15 font-semibold text-ink" : "border-line text-muted hover:text-ink"
                 }`}
               >
                 {roles[id].label}
                 {saved.drafts[id] && <span className="ml-1 text-violet" title="Edited">•</span>}
-              </button>
+              </a>
             ))}
           </nav>
           {onLock && (
@@ -223,8 +230,30 @@ function Editor({ role, draft, edit, onReset }: { role: RoleId; draft: Draft; ed
         </ul>
       </Panel>
 
-      <Panel title="Certifications">
-        <Area label="Certifications" rows={3} value={draft.certifications} onChange={(v) => edit({ certifications: v })} />
+      <Panel title="Certifications" hint="Same layout as your original: bullet 1, bullet 2, and bullet 3 with two certificates joined by &.">
+        <div className="grid gap-2 sm:grid-cols-2">
+          {(["Bullet 1", "Bullet 2", "Bullet 3 (first)", "Bullet 3 (second)"] as const).map((label, i) => (
+            <label key={label} className="grid gap-1 text-xs text-muted">
+              {label}
+              <select
+                className="field !py-1.5 !text-sm"
+                value={draft.certSlots[i]}
+                onChange={(e) => {
+                  const next = [...draft.certSlots] as Draft["certSlots"];
+                  next[i] = e.target.value;
+                  edit({ certSlots: next });
+                }}
+              >
+                <option value="">None</option>
+                {CERT_OPTIONS.map((o) => (
+                  <option key={o} value={o}>
+                    {o}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </div>
       </Panel>
 
       <Panel title="Leadership & achievements">
@@ -331,7 +360,7 @@ function Section({ title, compact, children }: { title: string; compact: boolean
   );
 }
 
-function Bullets({ items, compact }: { items: string[]; compact: boolean }) {
+function Bullets({ items, compact, mayWrap }: { items: string[]; compact: boolean; mayWrap?: boolean }) {
   return (
     <ul style={{ margin: compact ? "1pt 0" : "2pt 0" }}>
       {items.map((item, i) => (
@@ -339,7 +368,7 @@ function Bullets({ items, compact }: { items: string[]; compact: boolean }) {
           <span className="absolute" style={{ right: "calc(100% - 0.2in)" }}>
             •
           </span>
-          <span data-line>
+          <span data-line={mayWrap ? undefined : ""}>
             <Rich text={item} />
           </span>
         </li>
@@ -490,12 +519,12 @@ function Preview({ resume: r }: { resume: Resume }) {
 
               {r.certifications.length > 0 && (
                 <Section title="Certifications" compact={c}>
-                  <Bullets compact={c} items={r.certifications} />
+                  <Bullets compact={c} items={r.certifications} mayWrap />
                 </Section>
               )}
               {r.achievements.length > 0 && (
                 <Section title="Leadership & Achievements" compact={c}>
-                  <Bullets compact={c} items={r.achievements} />
+                  <Bullets compact={c} items={r.achievements} mayWrap />
                 </Section>
               )}
             </div>

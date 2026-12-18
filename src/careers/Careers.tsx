@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../components/ui";
 import { PrivateGate, PrivateNav } from "../private/Gate";
 import { KEY_HASH } from "../private/lock";
+import { navigate, useHash } from "../private/useHash";
 import { Analytics } from "./Analytics";
 import { ApplicationDetail, ApplicationForm } from "./ApplicationModals";
 import * as store from "./db";
@@ -32,6 +33,28 @@ import { Card, ExternalLink, FollowUpChip, Stat, StageBadge, StageSelect } from 
 
 const TABS = ["Overview", "Applications", "Pipeline", "Analytics", "Resumes"] as const;
 type Tab = (typeof TABS)[number];
+
+/**
+ * Routes (all under #/applications):
+ *   #/applications              Overview          #/applications/new          Add application
+ *   #/applications/list         Applications      #/applications/app/<id>     Application details
+ *   #/applications/pipeline     Pipeline          #/applications/app/<id>/edit  Edit application
+ *   #/applications/analytics    Analytics
+ *   #/applications/resumes      Resume library
+ */
+const BASE = "#/applications";
+const TAB_PATHS: Record<Tab, string> = { Overview: "", Applications: "list", Pipeline: "pipeline", Analytics: "analytics", Resumes: "resumes" };
+const tabHref = (t: Tab) => (TAB_PATHS[t] ? `${BASE}/${TAB_PATHS[t]}` : BASE);
+
+type Route = { kind: "tab"; tab: Tab } | { kind: "new" } | { kind: "app"; id: string; edit: boolean };
+
+function parseRoute(hash: string): Route {
+  const [first = "", id, action] = hash.slice(BASE.length).split("/").filter(Boolean).map(decodeURIComponent);
+  if (first === "new") return { kind: "new" };
+  if (first === "app" && id) return { kind: "app", id, edit: action === "edit" };
+  const tab = (Object.keys(TAB_PATHS) as Tab[]).find((t) => TAB_PATHS[t] === first) ?? "Overview";
+  return { kind: "tab", tab };
+}
 const SEEDED_KEY = "career-crm:seeded";
 
 export default function Careers() {
@@ -42,13 +65,32 @@ function Dashboard({ onLock }: { onLock?: () => void }) {
   const [apps, setApps] = useState<Application[]>([]);
   const [resumes, setResumes] = useState<ResumeVersion[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [tab, setTab] = useState<Tab>(() => (TABS.find((t) => t === sessionStorage.getItem("career-crm:tab")) as Tab) ?? "Overview");
+  const route = parseRoute(useHash());
+  // Details and forms open over the tab you came from.
+  const [lastTab, setLastTab] = useState<Tab>(route.kind === "tab" ? route.tab : "Overview");
+  const tab = route.kind === "tab" ? route.tab : lastTab;
   const [form, setForm] = useState<{ app: Application; isNew: boolean } | null>(null);
-  const [detailId, setDetailId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const restoreRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => sessionStorage.setItem("career-crm:tab", tab), [tab]);
+  useEffect(() => {
+    if (route.kind === "tab") setLastTab(route.tab);
+  }, [route.kind === "tab" && route.tab]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const backToTab = () => navigate(tabHref(tab));
+  const openDetail = (id: string) => navigate(`${BASE}/app/${encodeURIComponent(id)}`);
+  const openEdit = (id: string) => navigate(`${BASE}/app/${encodeURIComponent(id)}/edit`);
+
+  // The URL decides which form is open. A duplicate keeps its prefilled copy on the "new" route.
+  const routeKey = route.kind === "app" ? `app/${route.id}/${route.edit}` : route.kind === "new" ? "new" : "tab";
+  useEffect(() => {
+    if (!loaded) return;
+    if (route.kind === "new") setForm((f) => (f?.isNew ? f : { app: blankApplication(), isNew: true }));
+    else if (route.kind === "app" && route.edit) {
+      const app = apps.find((a) => a.id === route.id);
+      setForm(app ? { app, isNew: false } : null);
+    } else setForm(null);
+  }, [routeKey, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const reload = async () => {
     const [a, r] = await Promise.all([store.listApplications(), store.listResumes()]);
@@ -82,19 +124,19 @@ function Dashboard({ onLock }: { onLock?: () => void }) {
     if (!confirm(`Delete the ${app.company} application? This cannot be undone.`)) return;
     await store.deleteApplication(app.id);
     setApps((list) => list.filter((a) => a.id !== app.id));
-    setDetailId(null);
+    backToTab();
   };
   const duplicate = (app: Application) => {
     const now = today();
-    setDetailId(null);
     setForm({
       app: { ...structuredClone(app), id: newId(), company: `${app.company} (copy)`, stage: "applied", history: [{ stage: "applied", date: now }], rounds: [], createdAt: now, updatedAt: now },
       isNew: true,
     });
+    navigate(`${BASE}/new`);
   };
   const moveStage = (app: Application, stage: StageId) => saveApp(withStage(app, stage));
 
-  const detail = apps.find((a) => a.id === detailId);
+  const detail = route.kind === "app" && !route.edit ? apps.find((a) => a.id === route.id) : undefined;
 
   return (
     <div className="min-h-dvh">
@@ -106,15 +148,14 @@ function Dashboard({ onLock }: { onLock?: () => void }) {
           <PrivateNav current="applications" />
           <nav className="flex flex-wrap gap-1" aria-label="Sections">
             {TABS.map((t) => (
-              <button
+              <a
                 key={t}
-                type="button"
-                onClick={() => setTab(t)}
-                aria-pressed={t === tab}
+                href={tabHref(t)}
+                aria-current={t === tab ? "page" : undefined}
                 className={`rounded-lg px-3 py-1.5 text-sm transition-colors ${t === tab ? "bg-violet/15 font-semibold text-ink" : "text-muted hover:text-ink"}`}
               >
                 {t}
-              </button>
+              </a>
             ))}
           </nav>
           <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -151,9 +192,9 @@ function Dashboard({ onLock }: { onLock?: () => void }) {
                 }
               }}
             />
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setForm({ app: blankApplication(), isNew: true })}>
+            <a href={`${BASE}/new`} className="btn btn-primary btn-sm">
               + Add application
-            </button>
+            </a>
             {onLock && (
               <button type="button" className="btn btn-ghost btn-sm" onClick={onLock}>
                 Lock
@@ -177,19 +218,19 @@ function Dashboard({ onLock }: { onLock?: () => void }) {
         {!loaded ? (
           <p className="py-20 text-center text-sm text-muted">Loading...</p>
         ) : tab === "Overview" ? (
-          <Overview apps={apps} onOpen={setDetailId} onSave={saveApp} />
+          <Overview apps={apps} onOpen={openDetail} onSave={saveApp} />
         ) : tab === "Applications" ? (
           <ApplicationTable
             apps={apps}
             resumes={resumes}
-            onOpen={setDetailId}
-            onEdit={(a) => setForm({ app: a, isNew: false })}
+            onOpen={openDetail}
+            onEdit={(a) => openEdit(a.id)}
             onDuplicate={duplicate}
             onDelete={removeApp}
             onStage={moveStage}
           />
         ) : tab === "Pipeline" ? (
-          <Pipeline apps={apps} onOpen={setDetailId} onStage={moveStage} />
+          <Pipeline apps={apps} onOpen={openDetail} onStage={moveStage} />
         ) : tab === "Analytics" ? (
           <Analytics apps={apps} resumes={resumes} />
         ) : (
@@ -214,10 +255,10 @@ function Dashboard({ onLock }: { onLock?: () => void }) {
           initial={form.app}
           isNew={form.isNew}
           resumes={resumes}
-          onClose={() => setForm(null)}
+          onClose={() => (route.kind === "app" ? navigate(`${BASE}/app/${encodeURIComponent(route.id)}`) : backToTab())}
           onSave={async (app) => {
             await saveApp(app);
-            setForm(null);
+            navigate(`${BASE}/app/${encodeURIComponent(app.id)}`);
             flash(`${form.isNew ? "Added" : "Saved"} ${app.company}.`);
           }}
         />
@@ -226,8 +267,8 @@ function Dashboard({ onLock }: { onLock?: () => void }) {
         <ApplicationDetail
           app={detail}
           resumes={resumes}
-          onClose={() => setDetailId(null)}
-          onEdit={() => setForm({ app: detail, isNew: false })}
+          onClose={backToTab}
+          onEdit={() => openEdit(detail.id)}
           onDuplicate={() => duplicate(detail)}
           onDelete={() => removeApp(detail)}
           onUpdate={saveApp}

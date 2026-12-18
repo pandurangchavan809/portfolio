@@ -12,7 +12,7 @@
  *
  * Keep bullets on one line: the studio preview flags any that wrap. Inline **bold** is supported.
  */
-import { projects as portfolioProjects } from "../data/portfolio";
+import { certificates as portfolioCertificates, projects as portfolioProjects } from "../data/portfolio";
 
 export const contact = {
   name: "Pandurang Chavan",
@@ -67,8 +67,34 @@ export type Draft = {
   experience: string;
   /** Order matters: projects print in this order. */
   projects: DraftProject[];
-  certifications: string;
+  /** Certificate picks, laid out like the master resume: bullet 1, bullet 2, bullet 3 = [2] & [3]. */
+  certSlots: [string, string, string, string];
   achievements: string;
+};
+
+/** Shorter resume labels for certificates whose portfolio title or issuer is long. */
+const CERT_LABELS: Record<string, string> = {
+  "Machine Learning Specialization": "Machine Learning Specialization — DeepLearning.AI",
+  "AI Fundamentals with IBM SkillsBuild": "Artificial Intelligence Fundamentals — IBM",
+  "AI For Everyone": "AI For Everyone — DeepLearning.AI",
+};
+
+/** Every portfolio certificate, as it prints on the resume. New portfolio certificates appear here automatically. */
+export const CERT_OPTIONS: string[] = portfolioCertificates.map((c) => CERT_LABELS[c.title] ?? `${c.title} — ${c.issuer}`);
+
+const cert = (start: string) => {
+  const found = CERT_OPTIONS.find((o) => o.startsWith(start));
+  if (!found) throw new Error(`No portfolio certificate starts with "${start}"`);
+  return found;
+};
+
+const C = {
+  awsEducate: cert("AWS Educate Machine Learning Foundations"),
+  awsPractitioner: cert("AWS AI Practitioner Challenge"),
+  mlSpec: cert("Machine Learning Specialization"),
+  ibm: cert("Artificial Intelligence Fundamentals"),
+  genAiAws: cert("Introducing Generative AI with AWS"),
+  dataScience: cert("Data Science Essentials with Python"),
 };
 
 export type RoleId = "ai" | "ml" | "ds" | "swe" | "backend" | "devops";
@@ -116,12 +142,14 @@ function pickProjects(role: RoleId, top: [string, Override][]): DraftProject[] {
     });
 }
 
-/** Adds projects that appeared in the portfolio after a draft was saved. */
+/** Brings a saved draft up to date: new portfolio projects, and fields added since it was saved. */
 export function withNewProjects(draft: Draft, role: RoleId): Draft {
   const known = new Set(draft.projects.map((p) => p.id));
   const fresh = pickProjects(role, []).filter((p) => !known.has(p.id));
   const kept = draft.projects.filter((p) => projectInfo[p.id]);
-  return fresh.length || kept.length !== draft.projects.length ? { ...draft, projects: [...kept, ...fresh] } : draft;
+  const projects = fresh.length || kept.length !== draft.projects.length ? [...kept, ...fresh] : draft.projects;
+  const certSlots = draft.certSlots ?? roles[role].draft.certSlots;
+  return projects === draft.projects && certSlots === draft.certSlots ? draft : { ...draft, projects, certSlots };
 }
 
 // ---------- Shared wording (master resume) ----------
@@ -150,9 +178,10 @@ const B = {
   ],
 };
 
-const ACHIEVEMENTS_SHORT = lines(
+// Same in every role, as on the master resume (the second bullet may wrap, like the original).
+const ACHIEVEMENTS = lines(
   "Campus Ambassador — **Entrepreneurship Development Cell, IIT Delhi** (2023 – 2024)",
-  "**Autodesk Pune Open House 2026** — Selected among 50+ students from 20+ colleges for developer mock interviews.",
+  "**Autodesk Pune Open House 2026** — Selected among 50+ students across 20+ colleges for developer interactions, mock interviews, and industry networking.",
 );
 
 export const roles: Record<RoleId, { label: string; note?: string; draft: Draft }> = {
@@ -182,15 +211,8 @@ export const roles: Record<RoleId, { label: string; note?: string; draft: Draft 
         [DATAPILOT, { bullets: B.datapilot, stack: "LangGraph, FastAPI, OpenAI, Nebius, React, SQL, SQlite DB", linkLabel: "DataPilot AI" }],
         [RESEARCHOPS, { bullets: B.researchops, stack: "LangGraph, Langchain, FastAPI, Pydantic, Tavily, OpenAI, Nebius, React", linkLabel: "ResearchOps" }],
       ]),
-      certifications: lines(
-        "AWS Educate Machine Learning Foundations — AWS Educate",
-        "AWS AI Practitioner Challenge — AWS & Udacity",
-        "Machine Learning Specialization — DeepLearning.AI  &  Artificial Intelligence Fundamentals — IBM",
-      ),
-      achievements: lines(
-        "Campus Ambassador — **Entrepreneurship Development Cell, IIT Delhi** (2023 – 2024)",
-        "**Autodesk Pune Open House 2026** — Selected among 50+ students across 20+ colleges for developer interactions, mock interviews, and industry networking.",
-      ),
+      certSlots: [C.awsEducate, C.awsPractitioner, C.mlSpec, C.ibm],
+      achievements: ACHIEVEMENTS,
     },
   },
 
@@ -204,7 +226,7 @@ export const roles: Record<RoleId, { label: string; note?: string; draft: Draft 
       summary:
         "AI and Data Science student building and deploying machine learning and LLM systems end to end, from embedding and ingestion pipelines to retrieval, reranking, evaluation, and model serving. AI Intern at Visteon, deploying LLMs for local inference on NVIDIA DGX Spark. Skilled in Python, PyTorch, TensorFlow, Scikit-learn, FastAPI, and vector databases.",
       skills: lines(
-        "Languages & Core: Python, SQL, C++, DSA, OOP",
+        "Languages & Databases: Python, SQL, C++, MySQL, MongoDB, Qdrant, ChromaDB, FAISS, DSA, OOP",
         "ML/DL Libraries: Scikit-learn, TensorFlow, Keras, PyTorch (Basic), Pandas, NumPy, Matplotlib",
         "Machine Learning: Supervised & Unsupervised Learning, Regression, Classification, Clustering, Neural Networks",
         "Deep Learning & NLP: ML, DL, NLP, Transformers, Embeddings, Fine-tuning (Basic), Model Evaluation",
@@ -212,7 +234,6 @@ export const roles: Record<RoleId, { label: string; note?: string; draft: Draft 
         "Agentic AI: LangGraph, Tool/Function Calling, Agent Orchestration, State & Memory, HITL, AI Guardrails",
         "MLOps & Cloud: Model Deployment, Docker, CI/CD Pipelines (Basics), Nginx, AWS (EC2, S3, Lambda), Git, GitHub",
         "Serving & Backend: FastAPI, Flask, Pydantic, REST APIs, API Integration, Microservices, React (Basic)",
-        "Databases & Vector Stores: MySQL, MongoDB, Qdrant, ChromaDB, FAISS",
         "Currently Learning: Hugging Face, MLflow, Kubernetes, Apache Spark, Airflow, Model Monitoring",
       ),
       experience: lines(
@@ -228,7 +249,6 @@ export const roles: Record<RoleId, { label: string; note?: string; draft: Draft 
             bullets: [
               "Implemented semantic retrieval with Gemini embeddings, ChromaDB, MMR, and page-aware chunking.",
               "Built a RAG-based document assistant with source citations, multi-document search, and chat memory.",
-              "Integrated 4 LLMs with automatic fallback and token streaming (SSE) behind a Flask API.",
             ],
           },
         ],
@@ -244,11 +264,8 @@ export const roles: Record<RoleId, { label: string; note?: string; draft: Draft 
         ],
         [DATAPILOT, { bullets: B.datapilot }],
       ]),
-      certifications: lines(
-        "Machine Learning Specialization — DeepLearning.AI & Stanford Online  &  AI Fundamentals — IBM SkillsBuild",
-        "AWS Educate Machine Learning Foundations — AWS Educate  &  AWS AI Practitioner Challenge — AWS & Udacity",
-      ),
-      achievements: ACHIEVEMENTS_SHORT,
+      certSlots: [C.mlSpec, C.awsEducate, C.awsPractitioner, C.genAiAws],
+      achievements: ACHIEVEMENTS,
     },
   },
 
@@ -285,7 +302,7 @@ export const roles: Record<RoleId, { label: string; note?: string; draft: Draft 
             ],
           },
         ],
-        [DATAPILOT, { bullets: B.datapilot }],
+        [DATAPILOT, { bullets: B.datapilot.slice(0, 2) }],
         [
           RAGDOCS,
           {
@@ -296,12 +313,8 @@ export const roles: Record<RoleId, { label: string; note?: string; draft: Draft 
           },
         ],
       ]),
-      certifications: lines(
-        "Machine Learning Specialization — DeepLearning.AI & Stanford Online",
-        "Data Science Essentials with Python — Cisco Networking Academy",
-        "AWS Educate Machine Learning Foundations — AWS Educate  &  AWS AI Practitioner Challenge — AWS & Udacity",
-      ),
-      achievements: ACHIEVEMENTS_SHORT,
+      certSlots: [C.mlSpec, C.dataScience, C.awsEducate, C.ibm],
+      achievements: ACHIEVEMENTS,
     },
   },
 
@@ -342,7 +355,7 @@ export const roles: Record<RoleId, { label: string; note?: string; draft: Draft 
             ],
           },
         ],
-        [DATAPILOT, { bullets: B.datapilot }],
+        [DATAPILOT, { bullets: B.datapilot.slice(0, 2) }],
         [
           ARISE,
           {
@@ -354,11 +367,8 @@ export const roles: Record<RoleId, { label: string; note?: string; draft: Draft 
           },
         ],
       ]),
-      certifications: lines(
-        "AWS AI Practitioner Challenge — AWS & Udacity  &  AWS Educate Machine Learning Foundations — AWS Educate",
-        "Machine Learning Specialization — DeepLearning.AI & Stanford Online",
-      ),
-      achievements: ACHIEVEMENTS_SHORT,
+      certSlots: [C.awsPractitioner, C.mlSpec, C.awsEducate, C.genAiAws],
+      achievements: ACHIEVEMENTS,
     },
   },
 
@@ -376,11 +386,10 @@ export const roles: Record<RoleId, { label: string; note?: string; draft: Draft 
         "Backend: FastAPI, Flask, Pydantic, REST APIs, API Integration, Microservices, JWT Auth, Rate Limiting, SSE",
         "Databases & Vector Stores: MySQL, SQLite (FTS5), MongoDB, Qdrant, ChromaDB, FAISS",
         "DevOps & Cloud: Docker, Git, GitHub, CI/CD Pipelines (Basics), Nginx, AWS (EC2, S3, Lambda), Linux",
-        "Core CS: DSA, OOP, System Design, API Security",
+        "Core & Other: DSA, OOP, System Design, API Security, React (Basic), Fine-tuning (Basic), Model Deployment",
         "Generative AI: LLMs, Transformers, RAG, LangChain, Embeddings, Reranking, Prompt Engineering, RAG Evaluation",
         "Agentic AI: LangGraph, Tool/Function Calling, Agent Orchestration, State & Memory, HITL, AI Guardrails",
         "AI/ML: ML, DL, NLP, Scikit-learn, TensorFlow, Keras, Pandas, NumPy, Matplotlib, PyTorch (Basic)",
-        "Other: React (Basic), Fine-tuning (Basic), Model Deployment",
         "Currently Learning: PostgreSQL, Redis, Caching, Kafka, Kubernetes, gRPC, Unit Testing",
       ),
       experience: lines(
@@ -397,7 +406,6 @@ export const roles: Record<RoleId, { label: string; note?: string; draft: Draft 
             bullets: [
               "Built a FastAPI service with endpoints to store, recall, update, and forget memories for AI agents.",
               "Used SQLite FTS5 for persistence and full-text search, with conflict resolution and a context budget.",
-              "Shipped a Python SDK so agents can call the service, containerized with Docker.",
             ],
           },
         ],
@@ -422,11 +430,8 @@ export const roles: Record<RoleId, { label: string; note?: string; draft: Draft 
           },
         ],
       ]),
-      certifications: lines(
-        "AWS AI Practitioner Challenge — AWS & Udacity  &  AWS Educate Machine Learning Foundations — AWS Educate",
-        "Machine Learning Specialization — DeepLearning.AI & Stanford Online",
-      ),
-      achievements: ACHIEVEMENTS_SHORT,
+      certSlots: [C.awsPractitioner, C.awsEducate, C.mlSpec, C.genAiAws],
+      achievements: ACHIEVEMENTS,
     },
   },
 
@@ -488,11 +493,8 @@ export const roles: Record<RoleId, { label: string; note?: string; draft: Draft 
           },
         ],
       ]),
-      certifications: lines(
-        "AWS AI Practitioner Challenge — AWS & Udacity  &  AWS Educate Machine Learning Foundations — AWS Educate",
-        "Introducing Generative AI with AWS — AWS & Udacity",
-      ),
-      achievements: ACHIEVEMENTS_SHORT,
+      certSlots: [C.awsPractitioner, C.awsEducate, C.genAiAws, C.mlSpec],
+      achievements: ACHIEVEMENTS,
     },
   },
 };

@@ -44,7 +44,8 @@ export function buildResume(draft: Draft): Resume {
       .filter((p) => p.include)
       .filter((p) => projectInfo[p.id])
       .map((p) => ({ name: projectInfo[p.id].name, url: projectInfo[p.id].url, stack: p.stack.trim(), linkLabel: p.linkLabel.trim(), bullets: toLines(p.bullets) })),
-    certifications: toLines(draft.certifications),
+    // Master resume layout: one certificate, one certificate, then two joined with "&".
+    certifications: [draft.certSlots[0], draft.certSlots[1], [draft.certSlots[2], draft.certSlots[3]].filter(Boolean).join("  &  ")].filter(Boolean),
     achievements: toLines(draft.achievements),
     compact: draft.compact,
   };
