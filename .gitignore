@@ -10,3 +10,6 @@ assets/resume/
 
 # Private job application data: never commit or deploy
 *.private.json
+
+
+

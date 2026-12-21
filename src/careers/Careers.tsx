@@ -111,6 +111,14 @@ function Dashboard({ onLock }: { onLock?: () => void }) {
     })().catch((e) => setMessage(`Could not open local storage: ${e}`));
   }, []);
 
+  const loadHistory = async () => {
+    const seed = await loadPrivateSeed();
+    for (const a of seed) await store.saveApplication(a);
+    if (!(await store.listResumes()).length) for (const r of SEED_RESUMES) await store.saveResume(r);
+    await reload();
+    flash(`Loaded ${seed.length} applications from your laptop's private file.`);
+  };
+
   const flash = (text: string) => {
     setMessage(text);
     setTimeout(() => setMessage(""), 3500);
@@ -215,6 +223,9 @@ function Dashboard({ onLock }: { onLock?: () => void }) {
             {message}
           </p>
         )}
+        {loaded && apps.length === 0 && route.kind !== "new" && (
+          <EmptyState onLoadHistory={import.meta.env.DEV ? loadHistory : undefined} onRestore={() => restoreRef.current?.click()} />
+        )}
         {!loaded ? (
           <p className="py-20 text-center text-sm text-muted">Loading...</p>
         ) : tab === "Overview" ? (
@@ -275,6 +286,35 @@ function Dashboard({ onLock }: { onLock?: () => void }) {
         />
       )}
     </div>
+  );
+}
+
+// ---------- Empty state ----------
+
+function EmptyState({ onLoadHistory, onRestore }: { onLoadHistory?: () => void; onRestore: () => void }) {
+  return (
+    <section className="card mb-5 p-6">
+      <h2 className="font-display text-lg font-semibold">No applications in this browser yet</h2>
+      <p className="mt-1 max-w-2xl text-sm text-muted">
+        Your data is stored per browser and never uploaded, so the live site starts empty.
+        {onLoadHistory
+          ? " On your laptop you can load your saved application history in one click."
+          : " To bring your applications here: on your laptop open localhost:5173/#/applications, click Backup, then click Restore below and pick that file."}
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {onLoadHistory && (
+          <button type="button" className="btn btn-primary btn-sm" onClick={onLoadHistory}>
+            Load my 40 applications
+          </button>
+        )}
+        <button type="button" className={`btn btn-sm ${onLoadHistory ? "btn-ghost" : "btn-primary"}`} onClick={onRestore}>
+          Restore from backup file
+        </button>
+        <a href="#/applications/new" className="btn btn-ghost btn-sm">
+          + Add one manually
+        </a>
+      </div>
+    </section>
   );
 }
 
